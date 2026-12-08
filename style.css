@@ -346,6 +346,8 @@ button.secondary {
 }
 
 .note { color: var(--muted); font-size: 0.85rem; }
+.backup-banner { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--accent); font-size: 0.85rem; }
+.backup-banner button { flex: none; }
 .note a { color: var(--accent-dark); }
 
 .sync-label {

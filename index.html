@@ -18,6 +18,10 @@
 
   <!-- しらべる -->
   <section id="view-check" class="view">
+    <div id="backup-banner" class="backup-banner" hidden>
+      <span id="backup-banner-text"></span>
+      <button id="backup-banner-go" class="secondary" type="button">保存する</button>
+    </div>
     <div id="check-home">
       <input type="search" id="search-box" placeholder="品目をさがす(例: 鶏むね)" autocomplete="off">
       <div class="sort-toggle">
@@ -103,7 +107,9 @@
       <button id="btn-export" class="secondary" type="button">エクスポート(保存)</button>
       <button id="btn-import" class="secondary" type="button">インポート(復元)</button>
     </div>
-    <input type="file" id="import-file" accept=".json,application/json" hidden>
+    <input type="file" id="import-file" accept=".json,.txt,application/json,text/plain" hidden>
+    <p class="note" id="backup-last"></p>
+    <p class="note" id="set-persist"></p>
     <p class="note version">ねだん帳 Ver 1.0(オフライン対応)</p>
   </section>
 

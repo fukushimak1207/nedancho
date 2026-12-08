@@ -820,6 +820,7 @@ const dlgItem = document.getElementById('dlg-item');
 let editingItemId = null;
 
 function renderSettings() {
+  renderBackupInfo();
   const items = sortedLiveItems();
   const last = items.length - 1;
   document.getElementById('settings-items').innerHTML = items.map((i, idx) => `
@@ -997,14 +998,66 @@ document.querySelectorAll('dialog [data-close]').forEach(btn => {
 
 /* ---------- バックアップ ---------- */
 
-document.getElementById('btn-export').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+const LAST_EXPORT_KEY = 'nedancho:lastExport';
+const BACKUP_REMIND_DAYS = 30;
+const daysSince = d => Math.floor((new Date(todayStr()) - new Date(d)) / 86400000);
+
+// 最初の画面の催促: 記録があって、一度もエクスポートしていないか、前回から30日以上
+function renderBackupBanner() {
+  const last = localStorage.getItem(LAST_EXPORT_KEY);
+  let msg = '';
+  if (data.prices.length) {
+    if (!last) msg = 'まだ一度もエクスポート(保存)していません';
+    else if (daysSince(last) >= BACKUP_REMIND_DAYS) msg = `前回のエクスポートから${daysSince(last)}日たちました`;
+  }
+  document.getElementById('backup-banner').hidden = !msg;
+  document.getElementById('backup-banner-text').textContent = msg;
+}
+async function renderBackupInfo() {
+  const last = localStorage.getItem(LAST_EXPORT_KEY);
+  document.getElementById('backup-last').textContent = `前回のエクスポート: ${last || 'まだありません'}`;
+  const ok = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null;
+  document.getElementById('set-persist').textContent = `消えにくい設定: ${ok === null ? 'この端末では使えません' : ok ? '有効' : '無効'}`;
+}
+
+// 記録を端末の外へ出す。スマホは共有シート(Google ドライブなどを選ぶ)、PC と共有できない端末はダウンロード。
+// 共有は .json を受け付けないので .txt にする(中身は JSON のまま。インポートはどちらも可)。
+// 戻り値: 'shared' | 'downloaded' | 'cancelled'
+async function saveOutside(text, baseName) {
+  const file = new File([text], `${baseName}.txt`, { type: 'text/plain' });
+  const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: baseName });
+      return 'shared';
+    } catch (e) {
+      if (e.name === 'AbortError') return 'cancelled';
+      // それ以外の失敗はダウンロードに切り替える
+    }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `nedancho-backup-${todayStr()}.json`;
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
   a.click();
-  URL.revokeObjectURL(a.href);
-});
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return 'downloaded';
+}
+
+async function exportAll() {
+  const how = await saveOutside(JSON.stringify(data, null, 2), `nedancho-backup-${todayStr()}`);
+  if (how === 'cancelled') return;
+  localStorage.setItem(LAST_EXPORT_KEY, todayStr());
+  renderBackupBanner();
+  renderBackupInfo();
+  alert(how === 'shared' ? '送りました。保存先で届いたか確かめてください' : 'ダウンロードに保存しました');
+}
+document.getElementById('btn-export').addEventListener('click', exportAll);
+document.getElementById('backup-banner-go').addEventListener('click', exportAll);
+
+// 空き容量が減ったときにブラウザが記録を自動で消さないよう頼む(消えにくくなるだけで、故障・紛失には効かない)
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => { });
+}
 
 const importFile = document.getElementById('import-file');
 document.getElementById('btn-import').addEventListener('click', () => importFile.click());
@@ -1023,10 +1076,11 @@ importFile.addEventListener('change', () => {
         data = migrate(imported);
         save();
         renderSettings();
+        renderBackupBanner();
         alert('インポートしました');
       }
     } catch (err) {
-      alert('読み込めませんでした。ねだん帳のバックアップファイル(.json)を選んでください。');
+      alert('読み込めませんでした。ねだん帳のバックアップファイル(.json か .txt)を選んでください。');
     }
     importFile.value = '';
   };
@@ -1055,6 +1109,7 @@ document.getElementById('btn-sync-now').addEventListener('click', () => syncNow(
 /* ---------- 起動 ---------- */
 
 renderItemList();
+renderBackupBanner();
 
 // 起動時に自動同期(URL設定済み & オンラインのときだけ)
 if (getSyncUrl() && navigator.onLine) {
