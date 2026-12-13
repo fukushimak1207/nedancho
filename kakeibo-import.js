@@ -142,6 +142,8 @@
   /* ---------- 候補づくり ---------- */
 
   const isFood = cat => cat === 'food' || cat === '食費';
+  // 記録の ID(kk-<品目ID>)は画面の HTML にそのまま入るので、家計簿が作る形(i_英数字_英数字)以外は取り込まない
+  const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
   const isTaxLine = name => /^(外)?消費税|^外税/.test(normName(name));
 
   // data: ねだん帳のデータ。戻り値の receipts は新しい日付から並ぶ
@@ -176,6 +178,7 @@
       const out = [];
       for (const r of rows) {
         const l = r.line;
+        if (!SAFE_ID.test(l.itemId)) continue;
         const id = 'kk-' + l.itemId;
         if (known.has(id)) { already++; continue; }
         if (!head.date) { noDate++; continue; }

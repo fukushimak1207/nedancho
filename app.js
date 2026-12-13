@@ -1161,7 +1161,7 @@ function renderImport() {
     const rows = r.rows.map((row, k) => ({ row, k })).filter(({ row }) => all || hasPick(row));
     if (!rows.length) return '';
     const opts = stores.map(s =>
-      `<option value="${s.id}" ${s.id === r.storeId ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+      `<option value="${esc(s.id)}" ${s.id === r.storeId ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
     const addOpt = r.storeName
       ? `<option value="__new__" ${r.storeId === '__new__' ? 'selected' : ''}>＋「${esc(r.storeName)}」を店舗に追加</option>` : '';
     return `<div class="imp-receipt" data-r="${ri}">
@@ -1190,7 +1190,7 @@ function impRowHtml(row, k, items) {
   if (row.taxAdded) tags.push('外税→税込');
   if (row.suggest && !row.suggest.sure && row.itemId === row.suggest.id) tags.push('名前の近い候補');
   const opts = items.map(i =>
-    `<option value="${i.id}" ${i.id === row.itemId ? 'selected' : ''}>${esc(i.name)}${i.gram ? '(100g)' : ''}</option>`).join('');
+    `<option value="${esc(i.id)}" ${i.id === row.itemId ? 'selected' : ''}>${esc(i.name)}${i.gram ? '(100g)' : ''}</option>`).join('');
   return `<div class="imp-row${row.checked ? ' on' : ''}" data-k="${k}">
     <label class="imp-top">
       <input type="checkbox" class="imp-check" ${row.checked ? 'checked' : ''}>
