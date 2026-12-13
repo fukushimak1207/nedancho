@@ -251,6 +251,7 @@ function refreshViews() {
   renderItemList();
   if (!views.history.hidden) renderHistory();
   if (!views.settings.hidden) renderSettings();
+  if (!views.import.hidden) renderImport();
   if (!itemDetail.hidden && currentItemId) {
     renderJudge();
     renderStats();
@@ -311,6 +312,7 @@ const views = {
   check: document.getElementById('view-check'),
   history: document.getElementById('view-history'),
   settings: document.getElementById('view-settings'),
+  import: document.getElementById('view-import'), // 設定タブから開く(下のタブには無い)
 };
 
 document.querySelectorAll('.tab').forEach(btn => {
@@ -327,7 +329,8 @@ document.querySelectorAll('.tab').forEach(btn => {
 history.replaceState({ tab: 'check' }, '');
 window.addEventListener('popstate', e => {
   const st = e.state || { tab: 'check' };
-  switchTab(st.tab || 'check');
+  // 取り込み画面は、選んだ CSV の中身が残っているときだけ開き直す
+  switchTab(st.tab === 'import' && !imp ? 'settings' : (st.tab || 'check'));
   if (st.item && itemById(st.item)) openItemDetail(st.item, true);
 });
 
@@ -346,6 +349,7 @@ function switchTab(name) {
   if (name === 'check') renderItemList();
   if (name === 'history') renderHistory();
   if (name === 'settings') renderSettings();
+  if (name === 'import') renderImport();
   window.scrollTo(0, 0);
 }
 
@@ -1085,6 +1089,254 @@ importFile.addEventListener('change', () => {
     importFile.value = '';
   };
   reader.readAsText(file);
+});
+
+/* ---------- 家計簿から取り込む ---------- */
+// 家計簿の CSV を読んで、食費の品目を価格記録にする。読み解きは kakeibo-import.js。
+// 取り込んだ記録の id は「kk-家計簿の品目id」。同じ CSV を2回読んでも二重にならない。
+// 選んだ品目と店舗には、レシートの名前を読み替え(kk)として覚えさせ、次から自動でえらぶ。
+
+const kkFile = document.getElementById('kk-file');
+const impList = document.getElementById('imp-list');
+const impShowAll = document.getElementById('imp-showall');
+const impGo = document.getElementById('imp-go');
+let imp = null; // 読み込んだ候補と、行ごとの選択(itemId / grams / checked)
+
+document.getElementById('btn-kk-import').addEventListener('click', () => kkFile.click());
+
+kkFile.addEventListener('change', () => {
+  const file = kkFile.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    kkFile.value = '';
+    let parsed;
+    try {
+      parsed = KakeiboImport.parseKakeiboCsv(reader.result);
+    } catch (e) {
+      alert('読み込めませんでした。家計簿の「設定 → データエクスポート」でダウンロードした CSV をえらんでください。');
+      return;
+    }
+    const c = KakeiboImport.buildCandidates(parsed, data);
+    if (!c.receipts.length) {
+      alert('取り込める食費の品目がありませんでした。' + (c.already ? `\n(取り込み済みが ${c.already}件あります)` : ''));
+      return;
+    }
+    // はじめにチェックを入れるのは、覚えた読み替えと一致し、値引きがなく、重さの要らない品目だけ
+    for (const r of c.receipts) {
+      r.storeId = r.store ? r.store.id : '';
+      for (const row of r.rows) {
+        const item = row.suggest && itemById(row.suggest.id);
+        row.itemId = item ? item.id : '';
+        row.grams = '';
+        row.checked = !!(item && row.suggest.sure && !row.discounted && !item.gram);
+      }
+    }
+    imp = c;
+    impShowAll.checked = false;
+    history.pushState({ tab: 'import' }, '');
+    switchTab('import');
+  };
+  reader.readAsText(file);
+});
+
+document.getElementById('imp-back').addEventListener('click', () => {
+  if (history.state && history.state.tab === 'import') history.back();
+  else switchTab('settings');
+});
+
+impShowAll.addEventListener('change', renderImport);
+
+const hasPick = row => !!(row.suggest || row.itemId);
+
+function renderImport() {
+  if (!imp) return;
+  const all = impShowAll.checked;
+  const items = sortedLiveItems();
+  const stores = live(data.stores);
+  let total = 0, noPick = 0;
+  const html = imp.receipts.map((r, ri) => {
+    total += r.rows.length;
+    noPick += r.rows.filter(row => !hasPick(row)).length;
+    const rows = r.rows.map((row, k) => ({ row, k })).filter(({ row }) => all || hasPick(row));
+    if (!rows.length) return '';
+    const opts = stores.map(s =>
+      `<option value="${s.id}" ${s.id === r.storeId ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+    const addOpt = r.storeName
+      ? `<option value="__new__" ${r.storeId === '__new__' ? 'selected' : ''}>＋「${esc(r.storeName)}」を店舗に追加</option>` : '';
+    return `<div class="imp-receipt" data-r="${ri}">
+      <div class="imp-head">
+        <div class="imp-head-line"><b>${esc(r.date)}</b> ${esc(r.storeName || '(店名なし)')}</div>
+        <select class="imp-store" aria-label="店舗"><option value="">店舗をえらぶ</option>${opts}${addOpt}</select>
+      </div>
+      ${rows.map(({ row, k }) => impRowHtml(row, k, items)).join('')}
+    </div>`;
+  }).join('');
+  impList.innerHTML = html ||
+    '<p class="empty">ねだん帳の品目に近いものはありませんでした。<br>「候補のない品目も出す」で全部見られます。</p>';
+  document.getElementById('imp-showall-label').textContent = `候補のない品目も出す(${noPick}件)`;
+  document.getElementById('imp-summary').textContent =
+    `食費のレシート ${imp.receipts.length}枚・品目 ${total}件` +
+    (imp.already ? `(取り込み済みの ${imp.already}件は出していません)` : '') +
+    (imp.noDate ? `。日付の読めない ${imp.noDate}件は除きました` : '');
+  updateImportCount();
+}
+
+function impRowHtml(row, k, items) {
+  const item = row.itemId ? itemById(row.itemId) : null;
+  const tags = [];
+  if (row.quantity > 1) tags.push(`${row.quantity}個で買った1個分`);
+  if (row.discounted) tags.push('値引あり');
+  if (row.taxAdded) tags.push('外税→税込');
+  if (row.suggest && !row.suggest.sure && row.itemId === row.suggest.id) tags.push('名前の近い候補');
+  const opts = items.map(i =>
+    `<option value="${i.id}" ${i.id === row.itemId ? 'selected' : ''}>${esc(i.name)}${i.gram ? '(100g)' : ''}</option>`).join('');
+  return `<div class="imp-row${row.checked ? ' on' : ''}" data-k="${k}">
+    <label class="imp-top">
+      <input type="checkbox" class="imp-check" ${row.checked ? 'checked' : ''}>
+      <span class="imp-name">${esc(row.name)}</span>
+      <span class="imp-price">${fmtPrice(row.price)}円</span>
+    </label>
+    ${tags.length ? `<div class="imp-tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+    <div class="imp-map">
+      <select class="imp-item" aria-label="ねだん帳の品目"><option value="">取り込まない</option>${opts}</select>
+      <input type="number" class="imp-gram" inputmode="decimal" min="0" placeholder="重さ(g)" aria-label="重さ(g)"
+        value="${esc(row.grams)}" ${item && item.gram ? '' : 'hidden'}>
+    </div>
+    <div class="imp-calc">${impCalcText(row)}</div>
+  </div>`;
+}
+
+function impCalcText(row) {
+  const item = row.itemId ? itemById(row.itemId) : null;
+  if (!item) return '';
+  if (!item.gram) return `→ ${esc(item.name)} ${fmtPrice(row.price)}円 / ${esc(item.unit)}`;
+  const g = parseFloat(row.grams);
+  return g > 0
+    ? `→ ${esc(item.name)} 100gあたり ${fmtPrice(KakeiboImport.per100g(row.price, g))}円`
+    : '重さ(g)を入れると登録できます';
+}
+
+// 登録できる件数(チェックあり・品目あり・100g品目なら重さあり)
+function impReady() {
+  const out = [];
+  let noGram = 0;
+  for (const r of imp.receipts) {
+    for (const row of r.rows) {
+      if (!row.checked || !row.itemId) continue;
+      const item = itemById(row.itemId);
+      if (!item) continue;
+      if (item.gram && !(parseFloat(row.grams) > 0)) { noGram++; continue; }
+      out.push({ r, row, item });
+    }
+  }
+  return { picks: out, noGram };
+}
+
+function updateImportCount() {
+  const { picks } = impReady();
+  impGo.textContent = picks.length ? `えらんだ ${picks.length}件を登録する` : '登録する品目をえらんでください';
+  impGo.disabled = !picks.length;
+}
+
+function impRowOf(el) {
+  const rEl = el.closest('.imp-receipt');
+  const rowEl = el.closest('.imp-row');
+  const r = imp.receipts[rEl.dataset.r];
+  return { r, rowEl, row: rowEl ? r.rows[rowEl.dataset.k] : null };
+}
+
+impList.addEventListener('change', e => {
+  const t = e.target;
+  if (t.classList.contains('imp-store')) {
+    impRowOf(t).r.storeId = t.value;
+  } else if (t.classList.contains('imp-check')) {
+    const { row, rowEl } = impRowOf(t);
+    row.checked = t.checked;
+    rowEl.classList.toggle('on', t.checked);
+  } else if (t.classList.contains('imp-item')) {
+    const { row, rowEl } = impRowOf(t);
+    row.itemId = t.value;
+    row.checked = !!t.value;
+    rowEl.outerHTML = impRowHtml(row, rowEl.dataset.k, sortedLiveItems());
+  } else return;
+  updateImportCount();
+});
+
+impList.addEventListener('input', e => {
+  const t = e.target;
+  if (!t.classList.contains('imp-gram')) return;
+  const { row, rowEl } = impRowOf(t);
+  row.grams = t.value;
+  if (parseFloat(t.value) > 0 && !row.checked) {
+    row.checked = true;
+    rowEl.querySelector('.imp-check').checked = true;
+    rowEl.classList.add('on');
+  }
+  rowEl.querySelector('.imp-calc').innerHTML = impCalcText(row);
+  updateImportCount();
+});
+
+// レシートの名前を読み替えとして覚える。同じ名前を別の品目(店舗)が覚えていたら外す
+function learnAlias(target, list, name, now) {
+  const n = KakeiboImport.normName(name);
+  if (!n) return;
+  for (const x of list) {
+    if (x !== target && Array.isArray(x.kk) && x.kk.includes(n)) {
+      x.kk = x.kk.filter(v => v !== n);
+      x.u = now;
+    }
+  }
+  if (!Array.isArray(target.kk)) target.kk = [];
+  if (!target.kk.includes(n)) {
+    target.kk.push(n);
+    target.u = now;
+  }
+}
+
+impGo.addEventListener('click', () => {
+  const { picks, noGram } = impReady();
+  if (!picks.length) return;
+  const noStore = [...new Set(picks.filter(p => !p.r.storeId).map(p => `${p.r.date} ${p.r.storeName}`))];
+  if (noStore.length) {
+    alert('店舗をえらんでいないレシートがあります:\n' + noStore.join('\n'));
+    return;
+  }
+  if (!confirm(`${picks.length}件を登録しますか?` + (noGram ? `\n(重さ(g)が空の ${noGram}件は登録しません)` : ''))) return;
+
+  const now = Date.now();
+  for (const r of new Set(picks.map(p => p.r))) {
+    if (r.storeId === '__new__') {
+      // 同じ名前の店舗がすでにあればそれを使う
+      let store = live(data.stores).find(s => s.name === r.storeName);
+      if (!store) {
+        store = { id: uid(), name: r.storeName, u: now };
+        data.stores.push(store);
+      }
+      r.storeId = store.id;
+    }
+    const store = storeById(r.storeId);
+    if (store) learnAlias(store, live(data.stores), r.storeName, now);
+  }
+  let added = 0;
+  for (const { r, row, item } of picks) {
+    if (data.prices.some(p => p.id === row.id)) continue;
+    const rec = { id: row.id, itemId: item.id, storeId: r.storeId, price: row.price, date: r.date, u: now, src: 'kakeibo' };
+    if (item.gram) {
+      const g = parseFloat(row.grams);
+      rec.rawPrice = row.price;
+      rec.amount = g;
+      rec.price = KakeiboImport.per100g(row.price, g);
+    }
+    data.prices.push(rec);
+    learnAlias(item, live(data.items), row.name, now);
+    added++;
+  }
+  save();
+  imp = null;
+  alert(`${added}件を登録しました`);
+  history.replaceState({ tab: 'settings' }, '');
+  switchTab('settings');
 });
 
 /* ---------- 同期設定のUI ---------- */

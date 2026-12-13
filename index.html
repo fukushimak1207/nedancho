@@ -101,6 +101,11 @@
     </div>
     <p class="note" id="sync-status"></p>
 
+    <h2>家計簿から取り込む</h2>
+    <p class="note">家計簿の「設定 → データエクスポート → 全scope まとめてダウンロード」で保存した CSV をえらぶと、食費のレシートの品目をここに登録できます。外税のレシートは8%を足して税込にそろえます。一度えらんだ品目と店舗は、次から自動でえらばれます。</p>
+    <button id="btn-kk-import" class="secondary" type="button">家計簿の CSV をえらぶ</button>
+    <input type="file" id="kk-file" accept=".csv,text/csv,text/comma-separated-values,text/plain" hidden>
+
     <h2>バックアップ</h2>
     <p class="note">データはこの端末のブラウザ内だけに保存されています。ときどきエクスポートしてファイルを保管しておくと安心です。</p>
     <div class="btn-row">
@@ -111,6 +116,17 @@
     <p class="note" id="backup-last"></p>
     <p class="note" id="set-persist"></p>
     <p class="note version">ねだん帳 Ver 1.0(オフライン対応)</p>
+  </section>
+
+  <!-- 家計簿から取り込む(設定タブから開く) -->
+  <section id="view-import" class="view" hidden>
+    <button id="imp-back" class="link-btn" type="button">← 設定にもどる</button>
+    <h2>家計簿から取り込む</h2>
+    <p class="note" id="imp-summary"></p>
+    <p class="note">チェックを入れた品目を登録します。肉・魚など100gあたりで記録する品目は、パックの重さ(g)を入れたものだけ登録します。値引きの付いた品目は、はじめはチェックを外しています。</p>
+    <label class="imp-showall"><input type="checkbox" id="imp-showall"> <span id="imp-showall-label">候補のない品目も出す</span></label>
+    <div id="imp-list"></div>
+    <div class="imp-footer"><button id="imp-go" class="primary" type="button">登録する</button></div>
   </section>
 
 </main>
@@ -186,6 +202,7 @@
   </form>
 </dialog>
 
+<script src="kakeibo-import.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
